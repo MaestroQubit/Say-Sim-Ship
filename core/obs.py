@@ -3,7 +3,9 @@
 This one function is used by BOTH the simulator and the real robot, so the
 model never notices which one it is running on.
 """
+
 import numpy as np
+
 from core import config as C
 
 

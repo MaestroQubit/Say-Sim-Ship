@@ -1,6 +1,8 @@
 """Turns an understood command into a list of places to drive to."""
+
 import json
 import re
+
 import numpy as np
 
 from sim.env import box_segments, room_segments
@@ -19,10 +21,14 @@ def load_arena(path="arena.json"):
 
 
 def _free(arena, x, y, margin=0.3):
-    if not (margin < x < arena["size"] - margin and margin < y < arena["size"] - margin):
+    if not (
+        margin < x < arena["size"] - margin and margin < y < arena["size"] - margin
+    ):
         return False
-    return not any(abs(x - cx) < w / 2 + margin and abs(y - cy) < h / 2 + margin
-                   for cx, cy, w, h in arena["boxes"])
+    return not any(
+        abs(x - cx) < w / 2 + margin and abs(y - cy) < h / 2 + margin
+        for cx, cy, w, h in arena["boxes"]
+    )
 
 
 def plan(parsed, arena, rng=None):
@@ -45,8 +51,9 @@ def plan(parsed, arena, rng=None):
     if intent == "PATROL":
         route = colors if len(colors) >= 2 else list(T)
         laps = 2
-        return [(c, T[c]) for _ in range(laps) for c in route], \
-            f"Patrolling {' -> '.join(route)} ({laps} laps)."
+        return [
+            (c, T[c]) for _ in range(laps) for c in route
+        ], f"Patrolling {' -> '.join(route)} ({laps} laps)."
     if intent == "EXPLORE":
         pts = []
         while len(pts) < 5:
@@ -71,9 +78,17 @@ def plan_text(nlu, text, arena, rng=None):
     goals, msgs, last = [], [], "GO_TO"
     for part in parts:
         parsed = nlu.parse(part)
-        if parsed["colors"] and parsed["intent"] in ("UNKNOWN", "EXPLORE", "RETURN_HOME"):
-            if not re.search(r"\b(home|base|back|wapas|ghar|start)\b", part):
-                parsed["intent"] = "GO_TO"      # "... then the blue one"
+        if (
+            parsed["colors"]
+            and parsed["intent"]
+            in (
+                "UNKNOWN",
+                "EXPLORE",
+                "RETURN_HOME",
+            )
+            and not re.search(r"\b(home|base|back|wapas|ghar|start)\b", part)
+        ):
+            parsed["intent"] = "GO_TO"
         if parsed["intent"] == "UNKNOWN":
             parsed["intent"] = last if parsed["colors"] else "UNKNOWN"
         if parsed["intent"] == "STOP":

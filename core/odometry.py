@@ -4,7 +4,9 @@ Distance travelled comes from the wheel encoders, turning comes from the gyro
 (MPU6050). Gyros are much better at turning than encoders, because wheels slip.
 The same function is used by the simulator and the real robot.
 """
+
 import numpy as np
+
 from core import config as C
 
 
@@ -25,6 +27,10 @@ class Odometry:
         self.pose = np.array([[x, y, heading]], float)
 
     def update(self, wheel_speeds, gyro_z, dt=C.DT):
-        odometry_update(self.pose, np.asarray(wheel_speeds, float)[None],
-                        np.array([gyro_z], float), dt)
+        odometry_update(
+            self.pose,
+            np.asarray(wheel_speeds, float)[None],
+            np.array([gyro_z], float),
+            dt,
+        )
         return self.pose[0]

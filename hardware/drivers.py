@@ -9,41 +9,53 @@ Parts (see hardware/WIRING.md):
 MockHardware pretends to be all of this using the simulator, so you can test
 the exact robot program on a laptop with no hardware.
 """
+
 import time
+
 import numpy as np
+
 from core import config as C
 
-# ---- change these to match your wiring (BCM pin numbers) --------------------
-LEFT_MOTOR = dict(forward=17, backward=27, enable=12)
-RIGHT_MOTOR = dict(forward=23, backward=24, enable=13)
+LEFT_MOTOR = {"forward": 17, "backward": 27, "enable": 12}
+RIGHT_MOTOR = {"forward": 23, "backward": 24, "enable": 13}
 LEFT_ENCODER_PIN = 5
 RIGHT_ENCODER_PIN = 6
-TOF_XSHUT_PINS = [4, 16, 20, 21, 26, 19, 25]   # in order: -90, -60, -30, 0, +30, +60, +90 degrees
-TICKS_PER_REV = 20                         # slots on your encoder disc
-WHEEL_DIAMETER = 0.065                     # metres
-SENSOR_OFFSET = 0.08     # distance from robot centre to the front of the sensors, metres
-# ----------------------------------------------------------------------------
+TOF_XSHUT_PINS = [
+    4,
+    16,
+    20,
+    21,
+    26,
+    19,
+    25,
+]
+TICKS_PER_REV = 20
+WHEEL_DIAMETER = 0.065
+SENSOR_OFFSET = 0.08
 
 
 class RealHardware:
     def __init__(self):
-        from gpiozero import Motor, DigitalInputDevice
-        import board, busio, digitalio
-        import adafruit_vl53l0x
         import adafruit_mpu6050
+        import adafruit_vl53l0x
+        import board
+        import busio
+        import digitalio
+        from gpiozero import DigitalInputDevice, Motor
 
         self.left = Motor(**LEFT_MOTOR, pwm=True)
         self.right = Motor(**RIGHT_MOTOR, pwm=True)
         self.cmd = np.zeros(2)
 
         self.ticks = [0, 0]
-        self.enc = [DigitalInputDevice(LEFT_ENCODER_PIN), DigitalInputDevice(RIGHT_ENCODER_PIN)]
+        self.enc = [
+            DigitalInputDevice(LEFT_ENCODER_PIN),
+            DigitalInputDevice(RIGHT_ENCODER_PIN),
+        ]
         for i, e in enumerate(self.enc):
             e.when_activated = lambda i=i: self._tick(i)
         self.last_ticks, self.last_time = [0, 0], time.monotonic()
 
-        # all VL53L0X sensors start with the same I2C address, so we switch
-        # them on one by one and give each a new address
         i2c = busio.I2C(board.SCL, board.SDA)
         pins = []
         for p in TOF_XSHUT_PINS:
@@ -62,7 +74,8 @@ class RealHardware:
         print("Keep the robot still: measuring gyro drift for 2 seconds...")
         samples = []
         for _ in range(100):
-            samples.append(self.imu.gyro[2]); time.sleep(0.02)
+            samples.append(self.imu.gyro[2])
+            time.sleep(0.02)
         self.gyro_offset = float(np.mean(samples))
 
     def _tick(self, i):
@@ -72,7 +85,6 @@ class RealHardware:
         out = []
         for s in self.tof:
             try:
-                # sensor measures from its own face; the model expects distance from the centre
                 out.append(s.range / 1000.0 + SENSOR_OFFSET)
             except OSError:
                 out.append(C.RAY_MAX)
@@ -86,10 +98,10 @@ class RealHardware:
         speeds = []
         for i in range(2):
             d = (self.ticks[i] - self.last_ticks[i]) * per_tick
-            # single-channel encoders can't tell direction, so use the motor command
+
             speeds.append(np.sign(self.cmd[i]) * d / dt)
         self.last_ticks, self.last_time = list(self.ticks), now
-        gyro = self.imu.gyro[2] - self.gyro_offset     # turning left is positive
+        gyro = self.imu.gyro[2] - self.gyro_offset
         return np.array(speeds), gyro, dt
 
     def set_wheels(self, left, right):
@@ -102,7 +114,9 @@ class RealHardware:
         time.sleep(C.DT)
 
     def stop(self):
-        self.left.stop(); self.right.stop(); self.cmd[:] = 0
+        self.left.stop()
+        self.right.stop()
+        self.cmd[:] = 0
 
 
 class MockHardware:
@@ -110,9 +124,13 @@ class MockHardware:
 
     def __init__(self, arena, seed=None):
         from sim.env import BatchEnv
+
         self.env = BatchEnv(1)
-        sc = {"segments": arena["segments"], "start": np.array(arena["home"], float),
-              "goal": np.array(arena["home"][:2], float)}
+        sc = {
+            "segments": arena["segments"],
+            "start": np.array(arena["home"], float),
+            "goal": np.array(arena["home"][:2], float),
+        }
         self.env.reset([sc], np.random.default_rng(seed), randomize=True)
         self.env.observe()
         self.moved = False
@@ -121,13 +139,13 @@ class MockHardware:
         return self.env.last_rays[0]
 
     def read_motion(self):
-        if not self.moved:                 # nothing happened since the last reading
+        if not self.moved:
             return np.zeros(2), 0.0, 0.0
         self.moved = False
         return self.env.meas_speed[0].copy(), float(self.env.meas_gyro[0]), C.DT
 
     def set_wheels(self, left, right):
-        self.env.done[:] = False        # the mock never "finishes" on its own
+        self.env.done[:] = False
         self.env.steps = 0
         self.env.step(np.array([[left, right]]))
         self.moved = True

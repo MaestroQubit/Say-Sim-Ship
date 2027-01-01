@@ -2,7 +2,9 @@
 
 It runs on a laptop, a Raspberry Pi, or anything that has Python + numpy.
 """
+
 import numpy as np
+
 from core import config as C
 
 
@@ -27,7 +29,7 @@ class Policy:
         out, i = [], 0
         for s in self.shapes:
             n = int(np.prod(s))
-            out.append(theta[i:i + n].reshape(s))
+            out.append(theta[i : i + n].reshape(s))
             i += n
         return out
 
@@ -44,8 +46,10 @@ class Policy:
         obs (P, K, OBS) and thetas (P, D) -> (P, K, 2)."""
         i, h = 0, obs
         for a, b in zip(self.sizes[:-1], self.sizes[1:]):
-            W = thetas[:, i:i + a * b].reshape(-1, a, b); i += a * b
-            bias = thetas[:, i:i + b]; i += b
+            W = thetas[:, i : i + a * b].reshape(-1, a, b)
+            i += a * b
+            bias = thetas[:, i : i + b]
+            i += b
             h = np.tanh(np.einsum("pka,pab->pkb", h, W) + bias[:, None, :])
         return h
 

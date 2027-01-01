@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f7f4" />
+    <title>Say it, Sim it, Ship it</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Say it, Sim it, Ship it home">
+          <span class="brand-mark" aria-hidden="true">S</span>
+          <span>say it<span class="brand-dot">.</span> sim it<span class="brand-dot">.</span> ship it<span class="brand-dot">.</span></span>
+        </a>
+        <div class="topbar-note"><span class="live-dot"></span> Local simulator</div>
+      </header>
+
+      <section class="intro">
+        <div>
+          <p class="eyebrow">YOUR ROBOT, IN A VIRTUAL ROOM</p>
+          <h1>Tell it what to do.</h1>
+          <p class="intro-copy">Type a command in English or Hinglish and watch its existing brain plan and drive.</p>
+        </div>
+        <div class="system-state" id="system-state" data-state="idle">
+          <span class="state-light"></span>
+          <span id="state-label">Connecting…</span>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <div class="map-card card">
+          <div class="card-heading">
+            <div>
+              <p class="eyebrow">LIVE SIMULATION</p>
+              <h2>Room map</h2>
+            </div>
+            <button class="button button-quiet button-small" id="reset-button" type="button">Reset robot</button>
+          </div>
+          <div class="map-wrap">
+            <svg id="map" viewBox="0 0 600 600" role="img" aria-label="Live map of the robot simulation"></svg>
+          </div>
+          <div class="map-legend" aria-label="Map legend">
+            <span><i class="legend-robot"></i>Robot</span>
+            <span><i class="legend-obstacle"></i>Obstacle</span>
+            <span><i class="legend-target"></i>Target</span>
+            <span><i class="legend-estimate"></i>Estimated position</span>
+          </div>
+        </div>
+
+        <aside class="control-column">
+          <section class="card command-card">
+            <p class="eyebrow">COMMAND THE ROBOT</p>
+            <h2>What should it do?</h2>
+            <form id="command-form">
+              <label class="sr-only" for="command-input">Robot command</label>
+              <div class="command-entry">
+                <input id="command-input" name="command" maxlength="500" placeholder="e.g. go to the red box then come home" autocomplete="off" />
+                <button class="send-button" id="send-button" type="submit" aria-label="Send command">↑</button>
+              </div>
+            </form>
+            <div class="suggestions">
+              <button type="button" class="suggestion" data-command="Go to the red box">Go to red</button>
+              <button type="button" class="suggestion" data-command="Patrol between red and blue">Patrol</button>
+              <button type="button" class="suggestion" data-command="Explore the room">Explore</button>
+              <button type="button" class="suggestion" data-command="Come back home">Return home</button>
+            </div>
+            <button class="button button-stop" id="stop-button" type="button" disabled>
+              <span class="stop-icon" aria-hidden="true"></span> Stop robot
+            </button>
+            <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="card status-card">
+            <div class="card-heading compact">
+              <div>
+                <p class="eyebrow">ROBOT STATUS</p>
+                <h2 id="robot-message">Ready</h2>
+              </div>
+              <span class="intent-badge" id="intent-badge">—</span>
+            </div>
+            <div class="detail-grid">
+              <div class="detail">
+                <span>Current goal</span>
+                <strong id="current-goal">None</strong>
+              </div>
+              <div class="detail">
+                <span>Position</span>
+                <strong id="position-readout">—</strong>
+              </div>
+              <div class="detail">
+                <span>Model confidence</span>
+                <strong id="confidence-readout">—</strong>
+              </div>
+              <div class="detail">
+                <span>Last command</span>
+                <strong id="last-command">—</strong>
+              </div>
+            </div>
+            <div class="sensor-heading">
+              <span>Distance sensors</span>
+              <span class="sensor-unit">metres</span>
+            </div>
+            <div class="sensor-list" id="sensor-list"></div>
+          </section>
+
+          <section class="card results-card">
+            <div class="card-heading compact">
+              <div>
+                <p class="eyebrow">THIS RUN</p>
+                <h2>Waypoints</h2>
+              </div>
+            </div>
+            <ol class="results-list" id="results-list">
+              <li class="empty-result">Your destinations will show up here.</li>
+            </ol>
+          </section>
+          <p class="footnote">Simulation only · Commands use the project’s existing language model and navigation policy.</p>
+        </aside>
+      </section>
+      <footer>Built for <strong>Say it, Sim it, Ship it</strong> <span>·</span> Same robot brain, now in your browser.</footer>
+    </main>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

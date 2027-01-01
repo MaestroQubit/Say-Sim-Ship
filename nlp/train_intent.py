@@ -1,6 +1,8 @@
 """Train the command model.   Run:  python -m nlp.train_intent   (a few seconds)"""
+
 import numpy as np
-from nlp.dataset import generate, HELD_OUT
+
+from nlp.dataset import HELD_OUT, generate
 from nlp.intent_model import IntentModel
 
 OUT = "models/intent_model.npz"
@@ -23,7 +25,9 @@ def main():
         r = model.parse(text)
         ok = r["intent"] == label
         right += ok
-        print(f"  {'OK ' if ok else 'XX '} {text!r:55} -> {r['intent']:12} {r['colors']} ({r['confidence']:.2f})")
+        print(
+            f"  {'OK ' if ok else 'XX '} {text!r:55} -> {r['intent']:12} {r['colors']} ({r['confidence']:.2f})"
+        )
     print(f"held-out accuracy: {right}/{len(HELD_OUT)}")
     model.save(OUT)
     print(f"saved to {OUT}")

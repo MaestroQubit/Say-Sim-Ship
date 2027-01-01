@@ -5,12 +5,14 @@ Domain randomization makes every simulated robot slightly different
 (motor strength, sensor noise, wheel slip, encoder error) so the trained
 model also copes with the imperfect real car.
 """
+
 import numpy as np
+
 from core import config as C
 from core.obs import make_observation
 from core.odometry import odometry_update
 
-FAR = 1e6  # padding segments are placed far away so they never matter
+FAR = 1e6
 
 
 def box_segments(cx, cy, w, h):
@@ -24,7 +26,7 @@ def room_segments(size):
 
 
 def _inside_inflated(px, py, boxes, margin):
-    for (cx, cy, w, h) in boxes:
+    for cx, cy, w, h in boxes:
         if abs(px - cx) < w / 2 + margin and abs(py - cy) < h / 2 + margin:
             return True
     return False
@@ -36,7 +38,7 @@ def random_scenario(rng, max_obstacles=5, size=C.ARENA_SIZE):
     while True:
         boxes = []
         for _ in range(rng.integers(0, max_obstacles + 1)):
-            if rng.random() < 0.25:                      # thin wall piece
+            if rng.random() < 0.25:
                 w, h = rng.uniform(0.08, 0.15), rng.uniform(0.5, 1.2)
                 if rng.random() < 0.5:
                     w, h = h, w
@@ -67,7 +69,6 @@ class BatchEnv:
         self.n = n
         self.max_segments = max_segments
 
-    # ------------------------------------------------------------------ setup
     def reset(self, scenarios, rng, randomize=True):
         n, M = self.n, self.max_segments
         assert len(scenarios) == n
@@ -75,12 +76,12 @@ class BatchEnv:
         self.seg_b = np.full((n, M, 2), FAR)
         for i, sc in enumerate(scenarios):
             s = sc["segments"]
-            self.seg_a[i, :len(s)] = s[:, 0]
-            self.seg_b[i, :len(s)] = s[:, 1]
+            self.seg_a[i, : len(s)] = s[:, 0]
+            self.seg_b[i, : len(s)] = s[:, 1]
         self.pose = np.stack([sc["start"] for sc in scenarios]).astype(np.float64)
-        self.est_pose = self.pose.copy()      # robot's own belief (odometry)
+        self.est_pose = self.pose.copy()
         self.goal = np.stack([sc["goal"] for sc in scenarios]).astype(np.float64)
-        self.wheel = np.zeros((n, 2))         # actual wheel command after lag
+        self.wheel = np.zeros((n, 2))
         self.meas_speed = np.zeros((n, 2))
         self.meas_gyro = np.zeros(n)
         self.done = np.zeros(n, bool)
@@ -91,13 +92,13 @@ class BatchEnv:
         u = lambda lo, hi, shape=(n,): rng.uniform(lo, hi, shape)
         if randomize:
             self.speed_mult = u(0.75, 1.25)
-            self.wheel_bias = u(-0.10, 0.10, (n, 2))   # one motor weaker
-            self.lag = u(0.3, 0.9)                     # how fast motors respond
+            self.wheel_bias = u(-0.10, 0.10, (n, 2))
+            self.lag = u(0.3, 0.9)
             self.ray_noise = u(0.0, 0.03)
             self.ray_dropout = 0.02
-            self.enc_err = u(-0.03, 0.03, (n, 2))      # encoder calibration error
+            self.enc_err = u(-0.03, 0.03, (n, 2))
             self.enc_noise = 0.01
-            self.gyro_bias = u(-0.004, 0.004)          # gyro drift left after start-up calibration, rad/s
+            self.gyro_bias = u(-0.004, 0.004)
             self.gyro_noise = 0.02
         else:
             self.speed_mult = np.ones(n)
@@ -119,13 +120,11 @@ class BatchEnv:
         self.success[:] = False
         self.steps = 0
 
-    # --------------------------------------------------------------- sensors
     def raycast(self, pose):
-        n = self.n
-        ang = pose[:, 2:3] + C.RAY_ANGLES[None, :]                # (n,R)
-        d = np.stack([np.cos(ang), np.sin(ang)], -1)[:, :, None]  # (n,R,1,2)
-        p = pose[:, None, None, :2]                               # (n,1,1,2)
-        a = self.seg_a[:, None]                                   # (n,1,M,2)
+        ang = pose[:, 2:3] + C.RAY_ANGLES[None, :]
+        d = np.stack([np.cos(ang), np.sin(ang)], -1)[:, :, None]
+        p = pose[:, None, None, :2]
+        a = self.seg_a[:, None]
         e = (self.seg_b - self.seg_a)[:, None]
         ap = a - p
         cross = lambda u, v: u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
@@ -154,7 +153,6 @@ class BatchEnv:
         self.last_rays = rays
         return make_observation(rays, self.est_pose, self.goal, self.meas_speed)
 
-    # ------------------------------------------------------------------ step
     def step(self, action):
         """action (n, 2) in [-1, 1]. Returns obs, reward, done."""
         action = np.clip(action, -1, 1)
@@ -162,8 +160,12 @@ class BatchEnv:
         prev_dist = np.hypot(*(self.goal - self.pose[:, :2]).T)
 
         self.wheel += self.lag[:, None] * (action - self.wheel)
-        v_wheels = (self.wheel * C.MAX_WHEEL_SPEED * self.speed_mult[:, None]
-                    * (1 + self.wheel_bias))
+        v_wheels = (
+            self.wheel
+            * C.MAX_WHEEL_SPEED
+            * self.speed_mult[:, None]
+            * (1 + self.wheel_bias)
+        )
         v_wheels *= active[:, None]
         v = v_wheels.mean(1)
         w = (v_wheels[:, 1] - v_wheels[:, 0]) / C.WHEELBASE
@@ -174,14 +176,15 @@ class BatchEnv:
         new_pose[:, 1] += v * np.sin(th) * C.DT
         new_pose[:, 2] = (self.pose[:, 2] + w * C.DT + np.pi) % (2 * np.pi) - np.pi
 
-        # what the wheel encoders report (slightly wrong, like real ones)
         self.meas_speed = v_wheels * (1 + self.enc_err)
         if self.enc_noise:
             self.meas_speed += self.rng.normal(0, self.enc_noise, v_wheels.shape)
-        # what the gyro (MPU6050) reports for turning speed
+
         self.meas_gyro = w + self.gyro_bias
         if self.gyro_noise:
-            self.meas_gyro = self.meas_gyro + self.rng.normal(0, self.gyro_noise, w.shape)
+            self.meas_gyro = self.meas_gyro + self.rng.normal(
+                0, self.gyro_noise, w.shape
+            )
         odometry_update(self.est_pose, self.meas_speed, self.meas_gyro)
 
         crash = active & (self.wall_distance(new_pose[:, :2]) < C.ROBOT_RADIUS)
@@ -189,7 +192,7 @@ class BatchEnv:
 
         dist = np.hypot(*(self.goal - self.pose[:, :2]).T)
         est_dist = np.hypot(*(self.goal - self.est_pose[:, :2]).T)
-        # like the real robot, it stops when its OWN estimate says "arrived"
+
         arrived = active & ~crash & (est_dist < C.GOAL_TOLERANCE)
         good = arrived & (dist < C.SUCCESS_TOLERANCE)
         self.steps += 1

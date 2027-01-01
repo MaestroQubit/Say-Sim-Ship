@@ -8,19 +8,21 @@ On the Pi:     python -m hardware.pi_robot
 On a laptop:   python -m hardware.pi_robot --mock      (fake hardware, for testing)
 One command:   python -m hardware.pi_robot --mock "go to the red box"
 """
+
 import argparse
+
 import numpy as np
 
+from brain.pathfinder import find_route
+from brain.planner import load_arena, plan_text
 from core import config as C
 from core.obs import make_observation
 from core.odometry import Odometry
 from core.policy import Policy
 from core.safety import safety_filter
 from nlp.intent_model import IntentModel
-from brain.planner import load_arena, plan_text
-from brain.pathfinder import find_route
 
-SAFETY_DISTANCE = 0.06   # emergency brake if something is closer than 6 cm in front
+SAFETY_DISTANCE = 0.06
 
 
 def drive_to(hw, odo, policy, goal, label):
@@ -32,7 +34,7 @@ def drive_to(hw, odo, policy, goal, label):
         if np.hypot(*(goal[0] - pose[:2])) < C.GOAL_TOLERANCE:
             hw.stop()
             return "reached"
-        if rays[len(rays) // 2] < SAFETY_DISTANCE:     # the straight-ahead sensor
+        if rays[len(rays) // 2] < SAFETY_DISTANCE:
             hw.stop()
             return "blocked (safety stop)"
         obs = make_observation(rays[None], pose[None], goal, speeds[None])
@@ -48,7 +50,9 @@ def drive_to(hw, odo, policy, goal, label):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("command", nargs="?")
-    ap.add_argument("--mock", action="store_true", help="use the simulator instead of real parts")
+    ap.add_argument(
+        "--mock", action="store_true", help="use the simulator instead of real parts"
+    )
     a = ap.parse_args()
 
     arena = load_arena()
@@ -56,11 +60,13 @@ def main():
     nlu = IntentModel.load("models/intent_model.npz")
     if a.mock:
         from hardware.drivers import MockHardware
+
         hw = MockHardware(arena)
     else:
         from hardware.drivers import RealHardware
+
         hw = RealHardware()
-    odo = Odometry(*arena["home"])   # put the robot on "home", facing along +x
+    odo = Odometry(*arena["home"])
     print("Robot ready. Put it on the home square facing right (+x).")
 
     def handle(text):

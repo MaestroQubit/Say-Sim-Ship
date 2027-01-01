@@ -5,18 +5,21 @@ but it cannot see around a big box. So, like real robots, we split the job:
   - A* finds a rough route through the known map  -> a few waypoints
   - the neural network drives between waypoints and avoids anything in the way
 """
+
 import heapq
+
 import numpy as np
+
 from core import config as C
 
-CELL = 0.05                      # 5 cm grid
-CLEARANCE = C.ROBOT_RADIUS + 0.12   # never plan closer than this to anything
-COMFORT = C.ROBOT_RADIUS + 0.35     # prefer to stay this far away when possible
-MAX_HOP = 0.5                       # longest straight drive between waypoints
+CELL = 0.05
+CLEARANCE = C.ROBOT_RADIUS + 0.12
+COMFORT = C.ROBOT_RADIUS + 0.35
+MAX_HOP = 0.5
 
 
 def _blocked_grid(arena, m=CLEARANCE):
-    n = int(round(arena["size"] / CELL))
+    n = round(arena["size"] / CELL)
     xs = (np.arange(n) + 0.5) * CELL
     X, Y = np.meshgrid(xs, xs, indexing="ij")
     blocked = (X < m) | (Y < m) | (X > arena["size"] - m) | (Y > arena["size"] - m)
@@ -42,13 +45,13 @@ def _line_free(blocked, a, b):
 def find_route(arena, start_xy, goal_xy):
     """Returns a list of waypoints [x, y] ending at goal_xy (start not included)."""
     blocked = _blocked_grid(arena)
-    near = _blocked_grid(arena, COMFORT)     # cells close to walls cost extra
-    sight = _blocked_grid(arena, CLEARANCE + 0.08)   # used for shortcut checks
+    near = _blocked_grid(arena, COMFORT)
+    sight = _blocked_grid(arena, CLEARANCE + 0.08)
     n = blocked.shape[0]
     s, g = _cell(start_xy, n), _cell(goal_xy, n)
     blocked[s] = blocked[g] = sight[s] = sight[g] = False
     if _line_free(near, start_xy, goal_xy):
-        return [list(goal_xy)]                 # wide open: just go straight
+        return [list(goal_xy)]
 
     moves = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
     dist = {s: 0.0}
@@ -67,7 +70,7 @@ def find_route(arena, start_xy, goal_xy):
                 dist[nb], parent[nb] = nd, cur
                 heapq.heappush(heap, (nd + np.hypot(g[0] - nb[0], g[1] - nb[1]), nb))
     if g not in parent:
-        return [list(goal_xy)]          # no route on the map: let the robot try directly
+        return [list(goal_xy)]
 
     path, c = [], g
     while c != s:
@@ -76,8 +79,6 @@ def find_route(arena, start_xy, goal_xy):
     path = [tuple(start_xy)] + path[::-1]
     path[-1] = tuple(goal_xy)
 
-    # keep only the corners: skip points we can see past, but keep waypoints
-    # at most MAX_HOP apart so the robot stays on the safe middle line
     waypoints, i = [], 0
     while i < len(path) - 1:
         j = min(len(path) - 1, i + int(MAX_HOP / CELL))

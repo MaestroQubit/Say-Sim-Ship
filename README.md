@@ -73,6 +73,21 @@ You need Python 3.10 or newer.
    python demo.py
    ```
 
+## Use the browser interface
+
+Start the local web simulator:
+
+```
+python webapp.py
+```
+
+Open **http://127.0.0.1:8000** in your browser. Type a command or choose a suggestion
+to see the existing command model, route planner and navigation policy drive the
+robot in the room. The page shows the live map, position estimate, distance sensors
+and waypoint results. Use **Stop robot** to interrupt a run, or **Reset robot** to
+return to the home position. This interface controls the simulator only; it does not
+connect to or drive Raspberry Pi hardware.
+
 **Things you can say:** "go to the green box", "pehle hara phir laal", "patrol between red and blue",
 "explore the room", "come back home", "ruk jao", "go to red then come back home".
 
@@ -113,6 +128,7 @@ python -m hardware.pi_robot --mock "go to the green box then come back home"
 | `hardware/` | Raspberry Pi code (motors, encoders, gyro, sensors) + wiring guide |
 | `arena.json` | the map: size, home, coloured targets, obstacles (measure your real room!) |
 | `demo.py` | type a command, watch the robot in the sim |
+| `webapp.py`, `web/` | local browser interface for the simulator |
 
 ## Honest limits
 
