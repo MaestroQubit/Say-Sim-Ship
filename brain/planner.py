@@ -2,13 +2,17 @@
 
 import json
 import re
+from pathlib import Path
 
 import numpy as np
 
 from sim.env import box_segments, room_segments
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-def load_arena(path="arena.json"):
+
+def load_arena(path=None):
+    path = PROJECT_ROOT / "arena.json" if path is None else Path(path)
     with open(path) as f:
         a = json.load(f)
     boxes = [(*o["center"], *o["size"]) for o in a["obstacles"]]
@@ -56,10 +60,14 @@ def plan(parsed, arena, rng=None):
         ], f"Patrolling {' -> '.join(route)} ({laps} laps)."
     if intent == "EXPLORE":
         pts = []
-        while len(pts) < 5:
+        attempts = 0
+        while len(pts) < 5 and attempts < 500:
+            attempts += 1
             x, y = rng.uniform(0, arena["size"], 2)
             if _free(arena, x, y):
                 pts.append((f"spot {len(pts) + 1}", [x, y]))
+        if len(pts) < 5:
+            raise ValueError("Arena has too little free space for exploration.")
         return pts, "Exploring 5 random spots."
     return [], "Nothing to do."
 
@@ -94,7 +102,7 @@ def plan_text(nlu, text, arena, rng=None):
         if parsed["intent"] == "STOP":
             if not goals:
                 return parsed, [], "Stopping."
-            msgs.append("Then stopping.")
+            msgs.append("Will stop after the planned destinations.")
             break
         g, m = plan(parsed, arena, rng)
         goals += g

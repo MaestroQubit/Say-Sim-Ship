@@ -31,6 +31,8 @@ Measure the distance from the robot's centre to the front of the sensors and put
 - IN3 → GPIO23, IN4 → GPIO24, ENB → GPIO13 (right motor)
 - Remove the ENA/ENB jumpers so the Pi can control speed
 - 12V pin → battery +, GND → battery − AND a Pi GND pin (the grounds must be shared)
+- Add an appropriately rated fuse close to the battery and protect the battery
+  against reverse polarity. Do not power the Pi from the motor driver's 5 V pin.
 
 **Encoders**
 - Left encoder OUT → GPIO5, right encoder OUT → GPIO6, VCC → 3.3 V, GND → GND
@@ -65,3 +67,6 @@ python -m hardware.pi_robot
 - It only knows the obstacles its 7 sensors can see. Very thin chair legs can be missed.
 - Big real-life differences from the sim (very slippery floor, very weak battery) can make it
   worse. If that happens, widen the randomization ranges in `sim/env.py` and retrain.
+- Keep an accessible physical power disconnect nearby during testing. The software
+  stop is not a substitute for an emergency power switch, and sensor or wiring
+  failures must be treated as unsafe until checked.

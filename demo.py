@@ -8,10 +8,18 @@ Examples:
     python demo.py "go to green" --perfect   (turn off sensor noise / motor errors)
 """
 
+# Direct script entry points add the repo root before local package imports.
+# ruff: noqa: E402
 import argparse
 import os
+import sys
+from pathlib import Path
 
 import numpy as np
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from brain.pathfinder import find_route
 from brain.planner import load_arena, plan_text
@@ -41,6 +49,9 @@ class SimRobot:
         results = []
         for label, xy in goals:
             route = find_route(self.arena, self.env.est_pose[0, :2], xy)
+            if not route:
+                results.append((label, "unreachable (no safe route)"))
+                break
             for wp in route:
                 self.env.set_goal(np.array(wp, float))
                 self.obs = self.env.observe()
@@ -157,8 +168,12 @@ def run_command(text, nlu, policy, robot, out):
     results = robot.drive(policy, goals)
     for label, r in results:
         print(f"   - {label}: {r}")
-    save_gif(robot.arena, robot.frames[start:], out, f'"{text}"')
-    print(f"animation saved to {out}")
+    new_frames = robot.frames[start:]
+    if new_frames:
+        save_gif(robot.arena, new_frames, out, f'"{text}"')
+        print(f"animation saved to {out}")
+    else:
+        print("No animation saved because the robot did not move.")
 
 
 def main():
@@ -169,13 +184,15 @@ def main():
     ap.add_argument(
         "--perfect", action="store_true", help="no sensor noise or motor errors"
     )
-    ap.add_argument("--out", default="assets/demo.gif")
+    ap.add_argument("--out", default=str(ROOT / "assets" / "demo.gif"))
     ap.add_argument("--seed", type=int, default=None)
     a = ap.parse_args()
 
-    nlu = IntentModel.load("models/intent_model.npz")
-    policy = Policy.load("models/nav_policy.npz")
-    robot = SimRobot(load_arena(), randomize=not a.perfect, seed=a.seed)
+    nlu = IntentModel.load(ROOT / "models" / "intent_model.npz")
+    policy = Policy.load(ROOT / "models" / "nav_policy.npz")
+    robot = SimRobot(
+        load_arena(ROOT / "arena.json"), randomize=not a.perfect, seed=a.seed
+    )
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
 
     if a.command:

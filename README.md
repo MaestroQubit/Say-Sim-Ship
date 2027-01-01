@@ -46,8 +46,8 @@ on the demo map in `arena.json`, 360 trips between home and the 3 targets with a
 **95% reach the target, about 4% crash** (the rest stop a bit off because of odometry drift).
 The robot program itself (`hardware/pi_robot.py --mock`) finished 95% of 40 full tours home → green → red → blue.
 
-Command model: 100% on generated test sentences and 13/14 on hand-written sentences it never saw
-(it still gets *"don't go anywhere"* wrong; add more examples in `nlp/dataset.py` to fix it).
+Command model: 85.3% on template-held-out validation sentences and 14/14 on
+hand-written examples it never saw, including *"don't go anywhere"*.
 
 ## Run it on your laptop (step by step)
 
@@ -56,8 +56,8 @@ You need Python 3.10 or newer.
 1. Open a terminal (on Windows: press the Windows key, type `cmd`, press Enter).
 2. Download the code:
    ```
-   git clone https://github.com/arshiyaa8/say-sim-ship.git
-   cd say-sim-ship
+   git clone https://github.com/MaestroQubit/Say-Sim-Ship.git
+   cd Say-Sim-Ship
    ```
 3. Install the 3 libraries it needs:
    ```
@@ -88,6 +88,10 @@ and waypoint results. Use **Stop robot** to interrupt a run, or **Reset robot** 
 return to the home position. This interface controls the simulator only; it does not
 connect to or drive Raspberry Pi hardware.
 
+The local API provides `GET /api/health` and `GET /api/status`, plus
+`POST /api/command`, `/api/stop` and `/api/reset`. Keep the server bound to
+localhost; choosing a public or LAN interface exposes robot controls to that network.
+
 **Things you can say:** "go to the green box", "pehle hara phir laal", "patrol between red and blue",
 "explore the room", "come back home", "ruk jao", "go to red then come back home".
 
@@ -100,6 +104,16 @@ python -m nlp.train_intent     # command model, about 1 second
 python -m learn.train          # driving model, about 10-15 minutes on a laptop
 python -m learn.evaluate       # test it
 ```
+
+Run the automated checks from the repository root:
+
+```
+python -m compileall -q .
+python -m unittest discover -v
+```
+
+The same checks, plus Ruff linting, model training and navigation evaluation,
+run in GitHub Actions.
 
 ## Run on a real robot
 

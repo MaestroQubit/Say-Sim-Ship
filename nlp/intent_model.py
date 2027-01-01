@@ -9,6 +9,7 @@ Step 3  simple rules pull out the details (which colours, in what order)
 import json
 import re
 from itertools import pairwise
+from pathlib import Path
 
 import numpy as np
 
@@ -44,6 +45,7 @@ def features(text):
 class IntentModel:
     def __init__(self):
         self.vocab, self.idf, self.W, self.b, self.labels = {}, None, None, None, []
+        self.metadata = {}
 
     def _vectorize(self, texts):
         X = np.zeros((len(texts), len(self.vocab)), np.float32)
@@ -57,6 +59,12 @@ class IntentModel:
         return X
 
     def fit(self, texts, labels, epochs=400, lr=0.05, l2=1e-4, min_count=2):
+        if not texts or len(texts) != len(labels):
+            raise ValueError("Training texts and labels must be non-empty and aligned.")
+        if epochs <= 0 or lr <= 0 or l2 < 0 or min_count <= 0:
+            raise ValueError(
+                "Training hyperparameters must be positive (except l2 may be zero)."
+            )
         counts, doc_freq = {}, {}
         for t in texts:
             fs = features(t)
@@ -113,17 +121,45 @@ class IntentModel:
         intent = self.labels[k] if p[k] >= min_confidence else "UNKNOWN"
         return {"intent": intent, "colors": colors, "confidence": float(p[k])}
 
-    def save(self, path):
+    def save(self, path, metadata=None):
+        path = Path(path)
+        if path.suffix != ".npz":
+            path = Path(f"{path}.npz")
         np.savez(path, W=self.W, b=self.b, idf=self.idf)
-        with open(str(path).replace(".npz", ".json"), "w") as f:
-            json.dump({"vocab": self.vocab, "labels": self.labels}, f)
+        with path.with_suffix(".json").open("w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "vocab": self.vocab,
+                    "labels": self.labels,
+                    "metadata": metadata or {},
+                },
+                f,
+            )
+        return path
 
     @classmethod
     def load(cls, path):
         m = cls()
-        d = np.load(path)
-        m.W, m.b, m.idf = d["W"], d["b"], d["idf"]
-        with open(str(path).replace(".npz", ".json")) as f:
+        path = Path(path)
+        if path.suffix != ".npz":
+            path = Path(f"{path}.npz")
+        with np.load(path, allow_pickle=False) as d:
+            m.W, m.b, m.idf = d["W"], d["b"], d["idf"]
+        with path.with_suffix(".json").open(encoding="utf-8") as f:
             meta = json.load(f)
         m.vocab, m.labels = meta["vocab"], meta["labels"]
+        m.metadata = meta.get("metadata", {})
+        if (
+            not isinstance(m.vocab, dict)
+            or not m.labels
+            or not isinstance(m.metadata, dict)
+            or m.W.shape != (len(m.vocab), len(m.labels))
+            or m.b.shape != (len(m.labels),)
+            or m.idf.shape != (len(m.vocab),)
+            or not np.isfinite(m.W).all()
+            or not np.isfinite(m.b).all()
+            or not np.isfinite(m.idf).all()
+            or sorted(m.vocab.values()) != list(range(len(m.vocab)))
+        ):
+            raise ValueError("Intent model files have incompatible or invalid data.")
         return m

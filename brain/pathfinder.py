@@ -7,6 +7,7 @@ but it cannot see around a big box. So, like real robots, we split the job:
 """
 
 import heapq
+import math
 
 import numpy as np
 
@@ -19,7 +20,7 @@ MAX_HOP = 0.5
 
 
 def _blocked_grid(arena, m=CLEARANCE):
-    n = round(arena["size"] / CELL)
+    n = max(1, math.ceil(arena["size"] / CELL))
     xs = (np.arange(n) + 0.5) * CELL
     X, Y = np.meshgrid(xs, xs, indexing="ij")
     blocked = (X < m) | (Y < m) | (X > arena["size"] - m) | (Y > arena["size"] - m)
@@ -43,34 +44,54 @@ def _line_free(blocked, a, b):
 
 
 def find_route(arena, start_xy, goal_xy):
-    """Returns a list of waypoints [x, y] ending at goal_xy (start not included)."""
+    """Return safe waypoints, or an empty list when no safe route exists."""
+    start_xy = np.asarray(start_xy, dtype=float)
+    goal_xy = np.asarray(goal_xy, dtype=float)
+    if (
+        start_xy.shape != (2,)
+        or goal_xy.shape != (2,)
+        or not np.isfinite(start_xy).all()
+        or not np.isfinite(goal_xy).all()
+    ):
+        raise ValueError("Route endpoints must be finite x/y coordinates.")
+
     blocked = _blocked_grid(arena)
     near = _blocked_grid(arena, COMFORT)
     sight = _blocked_grid(arena, CLEARANCE + 0.08)
     n = blocked.shape[0]
     s, g = _cell(start_xy, n), _cell(goal_xy, n)
-    blocked[s] = blocked[g] = sight[s] = sight[g] = False
+    if blocked[s] or blocked[g]:
+        return []
+    sight[s] = sight[g] = False
+    if s == g:
+        return [goal_xy.tolist()]
     if _line_free(near, start_xy, goal_xy):
-        return [list(goal_xy)]
+        return [goal_xy.tolist()]
 
     moves = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)]
     dist = {s: 0.0}
     parent = {}
     heap = [(0.0, s)]
     while heap:
-        _, cur = heapq.heappop(heap)
+        priority, cur = heapq.heappop(heap)
+        if priority > dist[cur] + np.hypot(g[0] - cur[0], g[1] - cur[1]) + 1e-9:
+            continue
         if cur == g:
             break
         for di, dj in moves:
             nb = (cur[0] + di, cur[1] + dj)
             if not (0 <= nb[0] < n and 0 <= nb[1] < n) or blocked[nb]:
                 continue
+            if di and dj and (
+                blocked[cur[0] + di, cur[1]] or blocked[cur[0], cur[1] + dj]
+            ):
+                continue
             nd = dist[cur] + np.hypot(di, dj) * (3.0 if near[nb] else 1.0)
             if nd < dist.get(nb, np.inf):
                 dist[nb], parent[nb] = nd, cur
                 heapq.heappush(heap, (nd + np.hypot(g[0] - nb[0], g[1] - nb[1]), nb))
     if g not in parent:
-        return [list(goal_xy)]
+        return []
 
     path, c = [], g
     while c != s:

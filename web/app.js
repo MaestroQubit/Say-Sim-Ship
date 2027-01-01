@@ -10,6 +10,7 @@ const resetButton = document.querySelector("#reset-button");
 
 let lastSnapshot;
 let requestInFlight = false;
+let refreshInFlight = false;
 
 function svg(tag, attributes = {}) {
   const element = document.createElementNS(svgNS, tag);
@@ -40,7 +41,7 @@ function mapPoint(point, size) {
 }
 
 function renderMap(snapshot) {
-  const { arena, pose, estimated_pose: estimated, rays, trail, goal } = snapshot;
+  const { arena, pose, estimated_pose: estimated, rays, trail, goal, ray_max: rayMax } = snapshot;
   const size = arena.size;
   const scale = 600 / size;
   mapElement.replaceChildren();
@@ -92,7 +93,7 @@ function renderMap(snapshot) {
 
   for (let index = 0; index < rays.length; index += 1) {
     const angle = pose[2] + ((index - 3) * Math.PI) / 6;
-    const distance = Math.min(rays[index], 1.0);
+    const distance = Math.min(rays[index], rayMax);
     const endpoint = mapPoint([pose[0] + distance * Math.cos(angle), pose[1] + distance * Math.sin(angle)], size);
     mapElement.append(svg("line", {
       x1: x,
@@ -117,7 +118,7 @@ function renderMap(snapshot) {
   }));
 }
 
-function renderSensors(rays) {
+function renderSensors(rays, rayMax) {
   const labels = ["−90°", "−60°", "−30°", "Front", "+30°", "+60°", "+90°"];
   const container = document.querySelector("#sensor-list");
   container.replaceChildren();
@@ -131,7 +132,7 @@ function renderSensors(rays) {
     track.className = "sensor-track";
     const fill = document.createElement("span");
     fill.className = "sensor-fill";
-    fill.style.height = `${Math.max(4, Math.min(100, (distance / 1.5) * 100))}%`;
+    fill.style.height = `${Math.max(4, Math.min(100, (distance / rayMax) * 100))}%`;
     fill.style.background = distance < 0.35 ? "#dc7568" : distance < 0.7 ? "#dda44e" : "#79b58d";
     track.append(fill);
     const value = document.createElement("span");
@@ -180,6 +181,9 @@ function render(snapshot) {
   sendButton.disabled = snapshot.status === "running" || snapshot.status === "stopping";
   commandInput.disabled = sendButton.disabled;
   resetButton.disabled = sendButton.disabled;
+  document.querySelectorAll(".suggestion").forEach((button) => {
+    button.disabled = sendButton.disabled;
+  });
 
   document.querySelector("#robot-message").textContent = snapshot.message;
   document.querySelector("#intent-badge").textContent = snapshot.intent || "—";
@@ -188,7 +192,7 @@ function render(snapshot) {
   document.querySelector("#confidence-readout").textContent = snapshot.confidence === null ? "—" : `${Math.round(snapshot.confidence * 100)}%`;
   document.querySelector("#last-command").textContent = snapshot.command || "—";
   renderMap(snapshot);
-  renderSensors(snapshot.rays);
+  renderSensors(snapshot.rays, snapshot.ray_max);
   renderResults(snapshot.results);
 }
 
@@ -205,6 +209,8 @@ async function request(path, options = {}) {
 }
 
 async function refresh() {
+  if (refreshInFlight) return;
+  refreshInFlight = true;
   try {
     render(await request("/api/status"));
     if (feedbackElement.dataset.kind === "connection") {
@@ -214,6 +220,8 @@ async function refresh() {
   } catch (error) {
     feedbackElement.textContent = `Could not connect to the simulator: ${error.message}`;
     feedbackElement.dataset.kind = "connection";
+  } finally {
+    refreshInFlight = false;
   }
 }
 

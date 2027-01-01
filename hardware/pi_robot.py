@@ -9,9 +9,17 @@ On a laptop:   python -m hardware.pi_robot --mock      (fake hardware, for testi
 One command:   python -m hardware.pi_robot --mock "go to the red box"
 """
 
+# Direct script entry points add the repo root before local package imports.
+# ruff: noqa: E402
 import argparse
+import sys
+from pathlib import Path
 
 import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from brain.pathfinder import find_route
 from brain.planner import load_arena, plan_text
@@ -27,7 +35,9 @@ SAFETY_DISTANCE = 0.06
 
 def drive_to(hw, odo, policy, goal, label):
     goal = np.array([goal], float)
-    for step in range(C.MAX_STEPS):
+    if hasattr(hw, "set_goal"):
+        hw.set_goal(goal[0])
+    for _ in range(C.MAX_STEPS):
         rays = hw.read_rays()
         speeds, gyro, dt = hw.read_motion()
         pose = odo.update(speeds, gyro, dt)
@@ -55,9 +65,9 @@ def main():
     )
     a = ap.parse_args()
 
-    arena = load_arena()
-    policy = Policy.load("models/nav_policy.npz")
-    nlu = IntentModel.load("models/intent_model.npz")
+    arena = load_arena(ROOT / "arena.json")
+    policy = Policy.load(ROOT / "models" / "nav_policy.npz")
+    nlu = IntentModel.load(ROOT / "models" / "intent_model.npz")
     if a.mock:
         from hardware.drivers import MockHardware
 
@@ -73,7 +83,11 @@ def main():
         parsed, goals, msg = plan_text(nlu, text, arena)
         print(f"understood {parsed['intent']} {parsed['colors']} -> {msg}")
         for label, xy in goals:
-            for wp in find_route(arena, odo.pose[0, :2], xy):
+            route = find_route(arena, odo.pose[0, :2], xy)
+            if not route:
+                r = "unreachable (no safe route)"
+                break
+            for wp in route:
                 r = drive_to(hw, odo, policy, wp, label)
                 if r != "reached":
                     break
@@ -98,6 +112,8 @@ def main():
                     handle(text)
     finally:
         hw.stop()
+        if hasattr(hw, "close"):
+            hw.close()
 
 
 if __name__ == "__main__":

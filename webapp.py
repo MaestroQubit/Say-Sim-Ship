@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +25,7 @@ WEB_ROOT = ROOT / "web"
 MODEL_ROOT = ROOT / "models"
 MAX_COMMAND_LENGTH = 500
 TRAIL_LIMIT = 500
+LOGGER = logging.getLogger(__name__)
 
 
 class RobotApp:
@@ -64,6 +66,7 @@ class RobotApp:
                 "command": self.command,
                 "message": self.message,
                 "current_goal": self.current_goal,
+                "ray_max": C.RAY_MAX,
                 "pose": pose.tolist(),
                 "estimated_pose": estimated.tolist(),
                 "goal": goal.tolist() if self.current_goal else None,
@@ -88,13 +91,22 @@ class RobotApp:
             )
 
         with self.lock:
-            if self.status in {"running", "stopping"} or (
+            parsed, goals, message = plan_text(self.nlu, text, self.arena, self.rng)
+            busy = self.status in {"running", "stopping"} or (
                 self.worker is not None and self.worker.is_alive()
-            ):
+            )
+            if busy and parsed["intent"] == "STOP":
+                self.command = text
+                self.intent = parsed["intent"]
+                self.confidence = parsed["confidence"]
+                self.stop_event.set()
+                self.status = "stopping"
+                self.message = "Stopping the simulation…"
+                return
+            if busy:
                 raise RuntimeError(
                     "The robot is busy. Stop the current run before sending another command."
                 )
-            parsed, goals, message = plan_text(self.nlu, text, self.arena, self.rng)
             self.command = text
             self.intent = parsed["intent"]
             self.confidence = parsed["confidence"]
@@ -158,6 +170,11 @@ class RobotApp:
                 if self.stop_event.is_set():
                     break
                 route = find_route(self.arena, self.env.est_pose[0, :2], destination)
+                if not route:
+                    result = "unreachable (no safe route)"
+                    with self.lock:
+                        self.results.append({"label": label, "result": result})
+                    break
                 result = "reached"
                 for waypoint in route:
                     if self.stop_event.is_set():
@@ -210,7 +227,7 @@ class RobotApp:
                                 result = f"stopped short ({distance * 100:.0f} cm from target)"
                         self.results.append({"label": label, "result": result})
                 if result in {"crashed", "timed out"} or result.startswith(
-                    "stopped short"
+                    ("stopped short", "unreachable")
                 ):
                     break
 
@@ -219,7 +236,9 @@ class RobotApp:
                     self.status = "stopped"
                     self.message = "Robot stopped."
                 elif any(
-                    item["result"] in {"crashed", "timed out"} for item in self.results
+                    item["result"] in {"crashed", "timed out"}
+                    or item["result"].startswith(("stopped short", "unreachable"))
+                    for item in self.results
                 ):
                     self.status = "error"
                     self.message = "The simulation did not finish safely. Reset and try another route."
@@ -227,23 +246,24 @@ class RobotApp:
                     self.status = "complete"
                     self.message = "Command complete."
                 self.current_goal = None
-        except (
-            FloatingPointError,
-            IndexError,
-            KeyError,
-            OSError,
-            RuntimeError,
-            TypeError,
-            ValueError,
-        ) as exc:
+        except Exception as exc:
+            LOGGER.exception("Robot simulation worker failed.")
             with self.lock:
                 self.status = "error"
                 self.message = f"Simulation error: {exc}"
                 self.current_goal = None
 
+    def shutdown(self):
+        self.stop()
+        worker = self.worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=2)
+
 
 class RequestHandler(BaseHTTPRequestHandler):
     app = None
+    server_version = "SaySimShip/1.0"
+    sys_version = ""
     static_files: ClassVar[dict[str, tuple[str, str]]] = {
         "/": ("index.html", "text/html; charset=utf-8"),
         "/styles.css": ("styles.css", "text/css; charset=utf-8"),
@@ -252,6 +272,9 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlparse(self.path).path
+        if path == "/api/health":
+            self._send_json(200, {"status": "ok"})
+            return
         if path == "/api/status":
             self._send_json(200, self.app.snapshot())
             return
@@ -261,7 +284,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             try:
                 content = (WEB_ROOT / filename).read_bytes()
             except OSError as exc:
-                self._send_json(500, {"error": f"Unable to load frontend asset: {exc}"})
+                self._send_error(
+                    500, "asset_unavailable", f"Unable to load frontend asset: {exc}"
+                )
                 return
             self.send_response(200)
             self.send_header("Content-Type", content_type)
@@ -270,12 +295,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(content)
             return
-        self._send_json(404, {"error": "Not found."})
+        self._send_error(404, "not_found", "Not found.")
 
     def do_POST(self):
         path = urlparse(self.path).path
         if path not in {"/api/command", "/api/stop", "/api/reset"}:
-            self._send_json(404, {"error": "Not found."})
+            self._send_error(404, "not_found", "Not found.")
             return
         if path == "/api/stop":
             self.app.stop()
@@ -285,7 +310,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             try:
                 self.app.reset()
             except RuntimeError as exc:
-                self._send_json(409, {"error": str(exc)})
+                self._send_error(409, "robot_busy", str(exc))
                 return
             self._send_json(200, self.app.snapshot())
             return
@@ -300,12 +325,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise TypeError("Send a JSON object with a string 'command' field.")
             self.app.submit(payload["command"])
         except (json.JSONDecodeError, UnicodeDecodeError, TypeError, ValueError) as exc:
-            self._send_json(400, {"error": str(exc)})
+            self._send_error(400, "invalid_request", str(exc))
             return
         except RuntimeError as exc:
-            self._send_json(409, {"error": str(exc)})
+            self._send_error(409, "robot_busy", str(exc))
             return
         self._send_json(202, self.app.snapshot())
+
+    def _send_error(self, code, error_code, message):
+        self._send_json(code, {"code": error_code, "error": message})
 
     def _send_json(self, code, payload):
         content = json.dumps(payload).encode("utf-8")
@@ -319,12 +347,27 @@ class RequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         return
 
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        )
+        super().end_headers()
+
 
 def main():
     parser = argparse.ArgumentParser(
         description="Run the Say it, Sim it, Ship it web simulator."
     )
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="bind address; non-loopback hosts expose controls to the network",
+    )
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     app = RobotApp()
@@ -336,7 +379,7 @@ def main():
     except KeyboardInterrupt:
         print("\nShutting down web simulator.")
     finally:
-        app.stop()
+        app.shutdown()
         server.server_close()
 
 

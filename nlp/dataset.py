@@ -117,6 +117,9 @@ TEMPLATES = {
         "{p} do not move",
         "{p} don't move at all",
         "{p} stay where you are",
+        "{p} don't go anywhere",
+        "{p} do not go anywhere",
+        "{p} don't go anywhere at all",
     ],
 }
 
@@ -147,6 +150,31 @@ def generate(per_intent=600, seed=0):
             data.append((_fill(rng.choice(temps), rng), intent))
     rng.shuffle(data)
     return data
+
+
+def generate_split(per_intent=600, seed=0, test_fraction=0.2):
+    """Split generated examples by template so test phrasing is unseen in training."""
+    if per_intent <= 0 or not 0 < test_fraction < 1:
+        raise ValueError("per_intent must be positive and test_fraction between 0 and 1.")
+    rng = random.Random(seed)
+    train, test = [], []
+    for intent, templates in TEMPLATES.items():
+        order = list(range(len(templates)))
+        rng.shuffle(order)
+        test_count = max(
+            1, min(len(templates) - 1, round(len(templates) * test_fraction))
+        )
+        test_templates = set(order[:test_count])
+        counts = [per_intent // len(templates)] * len(templates)
+        for index in range(per_intent % len(templates)):
+            counts[index] += 1
+        for index, template in enumerate(templates):
+            destination = test if index in test_templates else train
+            for _ in range(counts[index]):
+                destination.append((_fill(template, rng), intent))
+    rng.shuffle(train)
+    rng.shuffle(test)
+    return train, test
 
 
 HELD_OUT = [

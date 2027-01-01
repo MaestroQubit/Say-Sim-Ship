@@ -36,6 +36,23 @@ SENSOR_OFFSET = 0.08
 
 class RealHardware:
     def __init__(self):
+        self.left = self.right = None
+        self.enc = []
+        self.xshut_pins = []
+        self.i2c = None
+        self.cmd = np.zeros(2)
+        try:
+            self._initialize()
+        except Exception as exc:
+            try:
+                self.close()
+            except Exception as cleanup_exc:
+                raise RuntimeError(
+                    f"Hardware initialization failed and cleanup also failed: {cleanup_exc}"
+                ) from exc
+            raise
+
+    def _initialize(self):
         import adafruit_mpu6050
         import adafruit_vl53l0x
         import board
@@ -45,19 +62,19 @@ class RealHardware:
 
         self.left = Motor(**LEFT_MOTOR, pwm=True)
         self.right = Motor(**RIGHT_MOTOR, pwm=True)
-        self.cmd = np.zeros(2)
 
         self.ticks = [0, 0]
-        self.enc = [
-            DigitalInputDevice(LEFT_ENCODER_PIN),
-            DigitalInputDevice(RIGHT_ENCODER_PIN),
-        ]
+        self.enc = []
+        for pin in (LEFT_ENCODER_PIN, RIGHT_ENCODER_PIN):
+            self.enc.append(DigitalInputDevice(pin))
         for i, e in enumerate(self.enc):
             e.when_activated = lambda i=i: self._tick(i)
         self.last_ticks, self.last_time = [0, 0], time.monotonic()
 
         i2c = busio.I2C(board.SCL, board.SDA)
+        self.i2c = i2c
         pins = []
+        self.xshut_pins = pins
         for p in TOF_XSHUT_PINS:
             d = digitalio.DigitalInOut(getattr(board, f"D{p}"))
             d.switch_to_output(value=False)
@@ -83,12 +100,19 @@ class RealHardware:
 
     def read_rays(self):
         out = []
-        for s in self.tof:
+        for index, s in enumerate(self.tof):
             try:
                 out.append(s.range / 1000.0 + SENSOR_OFFSET)
-            except OSError:
-                out.append(C.RAY_MAX)
-        return np.minimum(np.array(out), C.RAY_MAX)
+            except OSError as exc:
+                raise OSError(f"Distance sensor {index} could not be read.") from exc
+        rays = np.asarray(out, dtype=float)
+        if (
+            rays.shape != (len(C.RAY_ANGLES),)
+            or not np.isfinite(rays).all()
+            or np.any(rays < 0)
+        ):
+            raise ValueError("Distance sensors returned invalid readings.")
+        return np.minimum(rays, C.RAY_MAX)
 
     def read_motion(self):
         """Returns (wheel speeds m/s, gyro rad/s, seconds since the last call)."""
@@ -102,7 +126,10 @@ class RealHardware:
             speeds.append(np.sign(self.cmd[i]) * d / dt)
         self.last_ticks, self.last_time = list(self.ticks), now
         gyro = self.imu.gyro[2] - self.gyro_offset
-        return np.array(speeds), gyro, dt
+        speeds = np.asarray(speeds, dtype=float)
+        if not np.isfinite(speeds).all() or not np.isfinite(gyro):
+            raise ValueError("Motion sensors returned invalid readings.")
+        return speeds, gyro, dt
 
     def set_wheels(self, left, right):
         self.cmd = np.clip([left, right], -1, 1)
@@ -114,9 +141,46 @@ class RealHardware:
         time.sleep(C.DT)
 
     def stop(self):
-        self.left.stop()
-        self.right.stop()
         self.cmd[:] = 0
+        errors = []
+        for motor in (self.left, self.right):
+            if motor is not None:
+                try:
+                    motor.stop()
+                except Exception as exc:
+                    errors.append(exc)
+        if errors:
+            raise RuntimeError("One or more motors failed to stop.") from errors[0]
+
+    def close(self):
+        errors = []
+        try:
+            self.stop()
+        except Exception as exc:
+            errors.append(exc)
+        for resource in [*self.enc, *self.xshut_pins]:
+            try:
+                if hasattr(resource, "close"):
+                    resource.close()
+                else:
+                    resource.deinit()
+            except Exception as exc:
+                errors.append(exc)
+        for motor in (self.left, self.right):
+            if motor is not None:
+                try:
+                    motor.close()
+                except Exception as exc:
+                    errors.append(exc)
+        if self.i2c is not None:
+            try:
+                self.i2c.deinit()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            raise RuntimeError(
+                "One or more hardware resources failed to close."
+            ) from errors[0]
 
 
 class MockHardware:
@@ -144,9 +208,11 @@ class MockHardware:
         self.moved = False
         return self.env.meas_speed[0].copy(), float(self.env.meas_gyro[0]), C.DT
 
+    def set_goal(self, goal):
+        self.env.set_goal(np.asarray(goal, dtype=float))
+        self.env.observe()
+
     def set_wheels(self, left, right):
-        self.env.done[:] = False
-        self.env.steps = 0
         self.env.step(np.array([[left, right]]))
         self.moved = True
 
